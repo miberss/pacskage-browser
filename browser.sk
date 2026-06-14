@@ -1,0 +1,238 @@
+import:
+    com.google.gson.JsonParser
+    java.net.URI
+    java.net.http.HttpClient
+    java.net.http.HttpClient$Redirect
+    java.net.http.HttpRequest
+    java.net.http.HttpResponse$BodyHandlers
+
+options:
+    # the GitHub topic the browser searches for: any public repo tagged with it
+    # shows up in the GUI.
+    topic: pacskage
+
+    white: <##f4f4f4>
+    lime: <##a7f070>
+    blue: <##41a6f6>
+    green: <##38b764>
+    gold: <##ffcd75>
+    orange: <##ef7d57>
+    red: <##b13e53>
+    gray: <##566c86>
+    silver: <##94b0c2>
+
+local function http_get(url: String) -> String:
+    set {_uri} to try URI.create({_url})
+    set {_builder} to try HttpRequest.newBuilder({_uri})
+    if {_builder} is not set:
+        stop
+    {_builder}.header("User-Agent", "pacskage-browser")
+    {_builder}.header("Accept", "application/vnd.github+json")
+    set {_client} to HttpClient.newBuilder().followRedirects(Redirect.NORMAL).build()
+    set {_response} to try {_client}.send({_builder}.build(), BodyHandlers.ofString())
+    if {_response} is not set:
+        stop
+    if {_response}.statusCode() is not 200:
+        stop
+    return {_response}.body()
+
+# a string member of a JsonObject, nothing when the field is absent or json null
+local function json_str(obj: Object, key: String) -> String:
+    set {_el} to {_obj}.get({_key})
+    if {_el} is not set:
+        stop
+    if {_el}.isJsonNull() is true:
+        stop
+    return {_el}.getAsString()
+
+# an integer member of a JsonObject, nothing when absent or json null
+local function json_int(obj: Object, key: String) -> Integer:
+    set {_el} to {_obj}.get({_key})
+    if {_el} is not set:
+        stop
+    if {_el}.isJsonNull() is true:
+        stop
+    return {_el}.getAsInt()
+
+# the repos GitHub returns for our topic as a Skript list of JsonObjects,
+# most-starred first, up to the api maximum of 100. nothing on failure/no matches
+local function search_packages() -> Objects:
+    set {_body} to http_get("https://api.github.com/search/repositories?q=topic:{@topic}&sort=stars&order=desc&per_page=100")
+    set {_root} to try JsonParser.parseString({_body} ? "")
+    set {_array} to try {_root}.getAsJsonObject().getAsJsonArray("items")
+    if {_array} is not set:
+        stop
+    return (...{_array}.iterator()) transformed with [input.getAsJsonObject()]
+
+# trims {_text} to {_max} characters, ending with an ellipsis when cut
+local function truncate(text: String, max: Integer) -> String:
+    if length of {_text} <= {_max}:
+        return {_text}
+    return "%the first ({_max} - 1) characters of {_text}%..."
+
+# the number of 27-package pages the shared cache spans (at least one)
+local function pkg_pages() -> Integer:
+    return max(1, ceil((size of {-pacskage_browser::cache::*}) / 27))
+
+# the browser title, shared by the gui menu name and the chat header
+local function pkg_title(page: Integer) -> String:
+    return "{@orange}Package Browser - Page %{_page}%"
+
+# the page step a clicked slot means: the bottom corners page back and forth,
+# anything else stays put
+local function pkg_turn(slot: Integer) -> Integer:
+    if {_slot} is 36:
+        return -1
+    if {_slot} is 44:
+        return 1
+    return 0
+
+# the description lore line for a repo, nothing when it has no description
+local function pkg_descline(repo: Object) -> String:
+    set {_desc} to json_str({_repo}, "description")
+    if {_desc} is not set:
+        stop
+    return "{@silver}%truncate({_desc}, 45)%"
+
+local function pkg_item(viewer: Player, slot: Integer, repo: Object) -> Object:
+    set {_html} to json_str({_repo}, "html_url")
+    set {_full} to json_str({_repo}, "full_name") ? "?"
+    set {_short} to pkg_name({_html} ? {_full}) ? {_full}
+    set {_stars} to json_int({_repo}, "stargazers_count") ? 0
+    set {_action} to "{@green}▶ click to install"
+    if pkg_by_origin({_html} ? "") is set:
+        set {_action} to "{@green}✔ installed"
+    else:
+        set {-pacskage_browser::url::%{_viewer}%::%{_slot}%} to {_html}
+    set {_item} to a bookshelf
+    set name of {_item} to "{@lime}%{_short}%"
+    set lore of {_item} to "{@gray}%{_full}%", pkg_descline({_repo}), "{@gold}⭐ %{_stars}%", {_action}
+    return {_item}
+
+# blank glass borders along the top and bottom rows
+local function pkg_border(inv: Object):
+    set {_filler} to black stained glass pane
+    hide {_filler}'s tooltip
+    for {_n} in (0, 8 times):
+        set slot {_n} of {_inv} to {_filler}
+        set slot (44 - {_n}) of {_inv} to {_filler}
+
+# prev/next arrows in the bottom corners, each shown only when its page exists
+local function pkg_nav(inv: Object, page: Integer, pages: Integer):
+    if {_page} > 1:
+        set slot 36 of {_inv} to arrow named "{@green}← Previous Page"
+    if {_page} < {_pages}:
+        set slot 44 of {_inv} to arrow named "{@green}Next Page →"
+
+# this page's slice of packages into the inner rows (slots 9-35)
+local function pkg_fill(viewer: Player, inv: Object, page: Integer):
+    set {_start} to ({_page} - 1) * 27
+    for {_n} in (0, 26 times):
+        set {_repo} to {-pacskage_browser::cache::%{_start} + {_n} + 1%}
+        if {_repo} is not set:
+            continue
+        set slot (9 + {_n}) of {_inv} to pkg_item({_viewer}, (9 + {_n}), {_repo})
+
+# draws one page of the cached results into a fresh menu and opens it
+local function pkg_open(viewer: Player, page: Integer):
+    set {_pages} to pkg_pages()
+    set {_page} to max(1, min({_page}, {_pages}))
+    delete {-pacskage_browser::url::%{_viewer}%::*}
+    set {_inv} to chest inventory with 5 rows named pkg_title({_page})
+    pkg_border({_inv})
+    pkg_nav({_inv}, {_page}, {_pages})
+    pkg_fill({_viewer}, {_inv}, {_page})
+    set {-pacskage_browser::inv::%{_viewer}%} to {_inv}
+    set {-pacskage_browser::page::%{_viewer}%} to {_page}
+    open {_inv} to {_viewer}
+
+local function pkg_cache():
+    set {_repos::*} to search_packages()
+    if {_repos::*} is not set:
+        stop
+    set {-pacskage_browser::cache::*} to {_repos::*}
+
+local function pkg_ready(sender: Object) -> Boolean:
+    if {-pacskage_browser::cache::*} is not set:
+        pkg_cache()
+    if {-pacskage_browser::cache::*} is not set:
+        send "{@red}pacskage browser: couldn't reach GitHub, or no packages are tagged topic:{@topic}." to {_sender}
+        return false
+    return true
+
+local function pkg_browse(viewer: Player, page: Integer):
+    if pkg_ready({_viewer}) is false:
+        stop
+    pkg_open({_viewer}, {_page})
+
+local function pkg_textline(rank: Integer, repo: Object) -> String:
+    set {_html} to json_str({_repo}, "html_url")
+    set {_full} to json_str({_repo}, "full_name") ? "?"
+    set {_owner} to first element of ({_full} split at "/")
+    set {_short} to pkg_name({_html} ? "") ? (last element of ({_full} split at "/"))
+    set {_stars} to json_int({_repo}, "stargazers_count") ? 0
+    set {_tail} to "<underline>{@blue}%{_html} ? "?"%"
+    if pkg_by_origin({_html} ? "") is set:
+        set {_tail} to "{@gray}installed"
+    return "{@white}%{_rank}%. {@gold}⭐%{_stars}% {@gray}%{_owner}%/{@lime}%{_short}% %{_tail}%"
+
+# prints one page of the cached list to a non-player sender as chat lines
+local function pkg_list_text(sender: Object, page: Integer):
+    if pkg_ready({_sender}) is false:
+        stop
+    set {_pages} to pkg_pages()
+    set {_page} to max(1, min({_page}, {_pages}))
+    set {_start} to ({_page} - 1) * 27
+    send pkg_title({_page}) to {_sender}
+    for {_n} in (0, 26 times):
+        set {_repo} to {-pacskage_browser::cache::%{_start} + {_n} + 1%}
+        if {_repo} is not set:
+            continue
+        send pkg_textline(({_start} + {_n} + 1), {_repo}) to {_sender}
+    if {_page} < {_pages}:
+        send "{@gray}run /packages %{_page} + 1% for the next page" to {_sender}
+
+# acts on a click in an open browser: installs the package under {_slot}, or
+# returns the page to turn to (nothing when the click does neither)
+local function pkg_click(viewer: Player, slot: Integer) -> Integer:
+    set {_url} to {-pacskage_browser::url::%{_viewer}%::%{_slot}%}
+    if {_url} is set:
+        close {_viewer}'s inventory
+        pkg_install_report({_viewer}, {_url})
+        stop
+    set {_page} to {-pacskage_browser::page::%{_viewer}%} ? 1
+    set {_target} to max(1, min({_page} + pkg_turn({_slot}), pkg_pages()))
+    if {_target} is {_page}:
+        stop
+    return {_target}
+
+local function pkg_close(viewer: Player, closed: Object):
+    if {_closed} is not {-pacskage_browser::inv::%{_viewer}%}:
+        stop
+    delete {-pacskage_browser::inv::%{_viewer}%}
+    delete {-pacskage_browser::page::%{_viewer}%}
+    delete {-pacskage_browser::url::%{_viewer}%::*}
+
+on load:
+    wait 1 tick
+    pkg_cache()
+
+command /packages [<page: integer>]:
+    permission: console, ops
+    trigger:
+        if sender is not a player:
+            pkg_list_text(sender, {_page} ? 1)
+            stop
+        pkg_browse(player, {_page} ? 1)
+
+on inventory click:
+    if {-pacskage_browser::inv::%player%} is not set:
+        stop
+    cancel event
+    set {_target} to pkg_click(player, index of clicked slot)
+    if {_target} is set:
+        wait a tick
+        pkg_open(player, {_target})
+
+on inventory close:
+    pkg_close(player, inventory)

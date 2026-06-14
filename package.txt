@@ -1,0 +1,4 @@
+name: pacskage-browser
+version: 1.0.0
+description: A GUI browser for pacskages published on GitHub with the tag 'pacskage'
+requires: Skript >= 2.15, skript-reflect >= 2.6
