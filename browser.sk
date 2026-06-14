@@ -19,7 +19,7 @@ options:
     orange: <##ef7d57>
     red: <##b13e53>
     gray: <##566c86>
-    silver: <##94b0c2>
+    silver: <##c0c6cc>
 
 local function http_get(url: String) -> String:
     set {_uri} to try URI.create({_url})
@@ -99,14 +99,14 @@ local function pkg_item(viewer: Player, slot: Integer, repo: Object) -> Object:
     set {_full} to json_str({_repo}, "full_name") ? "?"
     set {_short} to pkg_name({_html} ? {_full}) ? {_full}
     set {_stars} to json_int({_repo}, "stargazers_count") ? 0
-    set {_action} to "{@green}▶ click to install"
+    set {_action} to "{@lime}▶ Click to install!"
     if pkg_by_origin({_html} ? "") is set:
-        set {_action} to "{@green}✔ installed"
+        set {_action} to "{@lime}✔ Installed"
     else:
         set {-pacskage_browser::url::%{_viewer}%::%{_slot}%} to {_html}
     set {_item} to a bookshelf
-    set name of {_item} to "{@lime}%{_short}%"
-    set lore of {_item} to "{@gray}%{_full}%", pkg_descline({_repo}), "{@gold}⭐ %{_stars}%", {_action}
+    set name of {_item} to "{@gold}⭐%{_stars}% {@blue}%{_short}%"
+    set lore of {_item} to "{@gray}%{_full}%", "", pkg_descline({_repo}), {_action}
     return {_item}
 
 # blank glass borders along the top and bottom rows
@@ -165,16 +165,21 @@ local function pkg_browse(viewer: Player, page: Integer):
         stop
     pkg_open({_viewer}, {_page})
 
-local function pkg_textline(rank: Integer, repo: Object) -> String:
+local function pkg_textline(rank: Integer, repo: Object) -> Strings:
     set {_html} to json_str({_repo}, "html_url")
     set {_full} to json_str({_repo}, "full_name") ? "?"
     set {_owner} to first element of ({_full} split at "/")
     set {_short} to pkg_name({_html} ? "") ? (last element of ({_full} split at "/"))
     set {_stars} to json_int({_repo}, "stargazers_count") ? 0
-    set {_tail} to "<underline>{@blue}%{_html} ? "?"%"
+    set {_label} to "stars"
+    if {_stars} is 1:
+        set {_label} to "star"
+    set {_link} to "<underlined>{@blue}%{_html} ? "?"%"
+    set {_action} to "{@lime}▶ Copy to install!"
     if pkg_by_origin({_html} ? "") is set:
-        set {_tail} to "{@gray}installed"
-    return "{@white}%{_rank}%. {@gold}⭐%{_stars}% {@gray}%{_owner}%/{@lime}%{_short}% %{_tail}%"
+        set {_action} to "{@lime}✔ Installed"
+    set {_head} to "{@white}%{_rank}%. {@silver}%{_owner}%/{@white}%{_short}% {@gold}%{_stars}% %{_label}%"
+    return ({_head}, "   %{_action}% %{_link}%")
 
 # prints one page of the cached list to a non-player sender as chat lines
 local function pkg_list_text(sender: Object, page: Integer):
