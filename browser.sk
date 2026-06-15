@@ -195,7 +195,7 @@ local function pkg_list_text(sender: Object, page: Integer):
             continue
         send pkg_textline(({_start} + {_n} + 1), {_repo}) to {_sender}
     if {_page} < {_pages}:
-        send "{@gray}run /packages %{_page} + 1% for the next page" to {_sender}
+        send "{@gray}run /package browser %{_page} + 1% for the next page" to {_sender}
 
 # acts on a click in an open browser: installs the package under {_slot}, or
 # returns the page to turn to (nothing when the click does neither)
@@ -222,13 +222,11 @@ on load:
     wait 1 tick
     pkg_cache()
 
-command /packages [<page: integer>]:
-    permission: console, ops
-    trigger:
-        if sender is not a player:
-            pkg_list_text(sender, {_page} ? 1)
-            stop
-        pkg_browse(player, {_page} ? 1)
+function pacskage_browser(sender: Object, page: Integer = 1):
+    if {_sender} is not a player:
+        pkg_list_text({_sender}, {_page})
+        stop
+    pkg_browse({_sender}, {_page})
 
 on inventory click:
     if {-pacskage_browser::inv::%player%} is not set:
