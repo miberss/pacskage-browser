@@ -179,7 +179,11 @@ local function pkg_textline(rank: Integer, repo: Object) -> Strings:
     if pkg_by_origin({_html} ? "") is set:
         set {_action} to "{@lime}✔ Installed"
     set {_head} to "{@white}%{_rank}%. {@silver}%{_owner}%/{@white}%{_short}% {@gold}%{_stars}% %{_label}%"
-    return ({_head}, "   %{_action}% %{_link}%")
+    set {_tail} to "   %{_action}% %{_link}%"
+    set {_desc} to json_str({_repo}, "description")
+    if {_desc} is not set:
+        return ({_head}, {_tail})
+    return ({_head}, "   {@silver}%truncate({_desc}, 60)%", {_tail})
 
 # prints one page of the cached list to a non-player sender as chat lines
 local function pkg_list_text(sender: Object, page: Integer):
